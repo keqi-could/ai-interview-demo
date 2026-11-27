@@ -1,0 +1,14 @@
+[Unit]
+Description=AI Interview Demo (uvicorn :8302)
+After=network.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/ai-interview
+EnvironmentFile=/home/ubuntu/ai-interview/.env
+ExecStart=/home/ubuntu/venv_aiinterview/bin/python -m uvicorn app:app --host 0.0.0.0 --port 8302
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

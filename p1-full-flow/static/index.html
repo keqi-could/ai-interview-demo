@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 智能面试 · 面试官台（P1）</title>
+<style>
+:root{--p:#185FA5;--p-bg:#E6F1FB;--ok:#0F6E56;--warn:#BA7517;--warn-bg:#FAEEDA;--line:#e3e5ea;--muted:#666;--danger:#A32D2D}
+*{box-sizing:border-box}
+body{margin:0;font-family:"PingFang SC","Microsoft YaHei",sans-serif;background:#f5f6f8;color:#222;line-height:1.6}
+.wrap{max-width:920px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:20px;margin:8px 0 4px}
+h2{font-size:15px;margin:0 0 12px}
+.sub{color:var(--muted);font-size:13px;margin-bottom:16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+label{font-size:13px;color:#444;display:block;margin:8px 0 4px}
+input,select,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px}
+.row{display:flex;gap:12px;flex-wrap:wrap}.row>div{flex:1;min-width:160px}
+button{background:var(--p);color:#fff;border:0;border-radius:8px;padding:8px 18px;font-size:14px;cursor:pointer}
+button.ghost{background:#fff;color:var(--p);border:1px solid var(--p)}
+button.small{padding:4px 10px;font-size:12px}
+button:disabled{opacity:.5;cursor:not-allowed}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+th,td{border:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:middle}
+th{background:var(--p-bg)}
+.winput{width:64px;padding:4px 6px;font-size:13px}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px}
+.b-real{background:#E1F5EE;color:var(--ok)}.b-mock{background:var(--warn-bg);color:var(--warn)}
+.st{font-size:12px;padding:2px 8px;border-radius:6px;background:#F1EFE8}
+.st-done{background:#E1F5EE;color:var(--ok)}
+.err{background:#FCEBEB;color:var(--danger);border-radius:8px;padding:10px 12px;font-size:13px;margin-top:10px}
+.ok-box{background:#EAF3DE;color:#3B6D11;border-radius:8px;padding:10px 12px;font-size:13px;margin-top:10px}
+.muted{color:var(--muted);font-size:12px}
+a{color:var(--p)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>AI 智能面试 · 面试官台 <span id="modeBadge" class="badge">…</span></h1>
+  <div class="sub">流程：创建场次 → 发给候选人（知情同意 → 逐题录制作答）→ 回收后一键评分 → 导出报告。<br>报告为<b>辅助面试官的分析观察与建议</b>，不作为录用决策依据。</div>
+
+  <div class="card">
+    <h2>① 创建场次</h2>
+    <div class="row">
+      <div><label>岗位</label><input id="position" placeholder="如：AI 产品经理实习生"></div>
+      <div style="max-width:160px"><label>题目数</label><input id="qcount" type="number" value="3" min="1" max="10"></div>
+    </div>
+    <button onclick="createSession()" style="margin-top:12px">创建场次</button>
+    <div id="createMsg"></div>
+  </div>
+
+  <div class="card">
+    <h2>② 评分参数面板（可增删 / 调权重 / 停用）</h2>
+    <table id="paramTable">
+      <thead><tr><th>参数</th><th>说明</th><th>权重</th><th>启用</th><th>操作</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="muted">提示：权重不必凑满 100，加权时会自动归一化；证据不足的维度自动"不予评分"并剔除加权。</div>
+    <div class="row" style="margin-top:10px">
+      <div><label>新增自定义参数</label><input id="newName" placeholder="名称，如：现场学习迁移"></div>
+      <div style="max-width:110px"><label>权重</label><input id="newWeight" type="number" value="10" min="0" max="100"></div>
+      <div><label>说明（可选）</label><input id="newDesc" placeholder="该参数看什么信号"></div>
+    </div>
+    <button class="ghost" style="margin-top:10px" onclick="addParam()">＋ 添加参数</button>
+    <div id="paramMsg"></div>
+  </div>
+
+  <div class="card">
+    <h2>③ 场次列表</h2>
+    <button class="ghost small" onclick="loadSessions()">刷新</button>
+    <table id="sessionTable">
+      <thead><tr><th>场次</th><th>岗位</th><th>状态</th><th>综合分</th><th>操作</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+async function api(url,opt){const r=await fetch(url,opt);const d=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(d.detail||r.status);return d;}
+fetch('/api/status').then(r=>r.json()).then(s=>{const b=$('#modeBadge');
+ b.textContent=(s.asr_ready||s.vlm_ready||s.scoring_ready)?'AI 已接入':'MOCK 模式（未配 API Key）';
+ b.className='badge '+(s.asr_ready||s.vlm_ready||s.scoring_ready?'b-real':'b-mock');});
+
+async function createSession(){
+ try{
+  const d=await api('/api/sessions',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({position:$('#position').value,question_count:+$('#qcount').value||3})});
+  $('#createMsg').innerHTML='<div class="ok-box">场次已创建：<b>'+d.session.id+
+    '</b>　候选人作答入口：<a href="/candidate?sid='+d.session.id+'" target="_blank">/candidate?sid='+d.session.id+'</a></div>';
+  loadSessions();
+ }catch(e){$('#createMsg').innerHTML='<div class="err">'+e.message+'</div>';}
+}
+
+async function loadParams(){
+ const list=await api('/api/params');const tb=$('#paramTable tbody');tb.innerHTML='';
+ list.forEach(p=>{
+  const tr=document.createElement('tr');
+  tr.innerHTML=`<td><b>${p.name}</b>${p.builtin?' <span class="muted">内置</span>':''}</td>
+   <td class="muted">${p.desc||''}</td>
+   <td><input class="winput" type="number" min="0" max="100" value="${p.weight}" onchange="upd('${p.id}','weight',this.value)"></td>
+   <td><input type="checkbox" ${p.enabled?'checked':''} onchange="upd('${p.id}','enabled',this.checked)"></td>
+   <td>${p.builtin?'<span class="muted">仅可调权/停用</span>':'<button class="small ghost" onclick="delParam(\''+p.id+'\')">删除</button>'}</td>`;
+  tb.appendChild(tr);
+ });
+}
+async function upd(id,k,v){try{await api('/api/params/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({[k]:k==='weight'?+v:v})});$('#paramMsg').innerHTML='';loadParams();}catch(e){$('#paramMsg').innerHTML='<div class="err">'+e.message+'</div>';}}
+async function delParam(id){try{await api('/api/params/'+id,{method:'DELETE'});loadParams();}catch(e){$('#paramMsg').innerHTML='<div class="err">'+e.message+'</div>';}}
+async function addParam(){try{await api('/api/params',{method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({name:$('#newName').value,weight:+$('#newWeight').value||10,desc:$('#newDesc').value})});
+ $('#newName').value='';$('#newDesc').value='';loadParams();}catch(e){$('#paramMsg').innerHTML='<div class="err">'+e.message+'</div>';}}
+
+async function loadSessions(){
+ const list=await api('/api/sessions');const tb=$('#sessionTable tbody');tb.innerHTML='';
+ list.forEach(s=>{
+  const tr=document.createElement('tr');
+  const stLabel={created:'待开始',answering:'作答中',scoring:'待评分',done:'已完成'}[s.state]||s.state;
+  tr.innerHTML=`<td class="muted">${s.id}</td><td>${s.position||''}</td>
+   <td><span class="st ${s.state==='done'?'st-done':''}">${stLabel}</span></td>
+   <td>${s.total!=null?'<b>'+s.total+'</b> / 100':'—'}</td>
+   <td>
+    <a href="/candidate?sid=${s.id}" target="_blank">候选人入口</a>　
+    ${s.state==='scoring'?`<button class="small" onclick="finish('${s.id}')">生成报告</button>`:''}
+    ${s.state==='done'?`<a href="/api/sessions/${s.id}/report" target="_blank">查看/下载报告</a>`:''}
+   </td>`;
+  tb.appendChild(tr);
+ });
+}
+async function finish(id){try{const d=await api('/api/sessions/'+id+'/finish',{method:'POST'});
+ alert('评分完成，综合分：'+(d.total??'无法计算')+(d.skipped_dims.length?('；未计入：'+d.skipped_dims.join('、')):''));loadSessions();}catch(e){alert(e.message);}}
+
+loadParams();loadSessions();
+</script>
+</body>
+</html>

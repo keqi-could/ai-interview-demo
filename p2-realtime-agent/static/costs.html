@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>成本统计 · AI 智能面试</title>
+<style>
+:root{--p:#1F5FBF;--bg:#F7F5F0;--card:#FFFFFF;--ink:#222;--muted:#777;--ok:#1E8E5A;--warn:#B4770A}
+*{box-sizing:border-box}
+body{font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;background:var(--bg);color:var(--ink)}
+.wrap{max-width:960px;margin:0 auto;padding:18px 14px 60px}
+h1{font-size:22px;margin:6px 0 4px}
+.sub{color:var(--muted);font-size:13px;margin-bottom:16px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid #E5E1D8;border-radius:12px;padding:14px 16px}
+.card .n{font-size:26px;font-weight:700;color:var(--p)}
+.card .t{font-size:12px;color:var(--muted);margin-top:4px}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden;font-size:13px}
+th,td{padding:9px 10px;border-bottom:1px solid #EFEBE2;text-align:left;word-break:break-all}
+th{background:#F1EFE8;font-weight:600}
+tr:last-child td{border-bottom:none}
+.muted{color:var(--muted);font-size:12px}
+a{color:var(--p)}
+@media(max-width:600px){th,td{padding:7px 6px}.n{font-size:20px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>成本统计</h1>
+  <div class="sub">汇总全部场次的模型 API 调用次数与成本估算（P3 验收项）。<a href="/">← 返回面试官台</a></div>
+  <div class="cards" id="cards"></div>
+  <div class="card" style="margin-bottom:16px" id="modesBox">
+    <div class="t" style="font-size:13px;margin-bottom:8px"><b>调用模式分布</b></div>
+    <div id="modes" class="muted">加载中…</div>
+  </div>
+  <table id="tbl">
+    <thead><tr><th>场次</th><th>岗位</th><th>Agent</th><th>状态</th><th>API 调用</th><th>模式</th><th>创建时间</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="muted" id="note" style="margin-top:10px"></div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+function card(n,t){return `<div class="card"><div class="n">${n}</div><div class="t">${t}</div></div>`}
+fetch('/api/costs').then(r=>r.json()).then(d=>{
+  $('#cards').innerHTML = card(d.sessions_total,'场次总数')+card(d.finished,'已完成（出报告）')+
+    card(d.api_calls_total,'API 调用总次数')+card(d.paid_calls,'真实模型调用次数')+card('¥'+d.estimated_cost_yuan,'累计成本估算');
+  const mc = Object.entries(d.mode_counts||{});
+  $('#modes').innerHTML = mc.length ? mc.map(([m,n])=>`<span style="display:inline-block;background:#F1EFE8;border-radius:8px;padding:4px 10px;margin:2px">${m} × ${n}</span>`).join('') : '暂无调用记录';
+  const tb=$('#tbl tbody');tb.innerHTML='';
+  (d.per_session||[]).forEach(s=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td><a href="/candidate?sid=${s.id}">${s.id}</a></td><td>${s.position||''}</td>
+      <td>${s.agent?'开':'关'}</td><td>${s.state==='done'?'已完成':s.state}</td>
+      <td>${s.api_calls}</td><td>${s.modes.join('、')||'—'}</td><td>${s.created_at||''}</td>`;
+    tb.appendChild(tr);
+  });
+  if(!tb.children.length)tb.innerHTML='<tr><td colspan="7" class="muted">暂无场次，去面试官台创建一个吧</td></tr>';
+  $('#note').textContent=d.unit_price_note||'';
+}).catch(e=>{$('#modes').textContent='加载失败：'+e});
+</script>
+</body>
+</html>

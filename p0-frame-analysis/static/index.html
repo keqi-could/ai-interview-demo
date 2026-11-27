@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 智能面试 Demo · P0 视觉观察</title>
+<style>
+:root{--p:#185FA5;--p-bg:#E6F1FB;--ok:#0F6E56;--warn:#BA7517;--warn-bg:#FAEEDA;--line:#e3e5ea;--muted:#666}
+*{box-sizing:border-box}
+body{margin:0;font-family:"PingFang SC","Microsoft YaHei",sans-serif;background:#f5f6f8;color:#222;line-height:1.6}
+.wrap{max-width:860px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:20px;margin:8px 0 4px}
+.sub{color:var(--muted);font-size:13px;margin-bottom:16px}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;margin-left:8px;vertical-align:2px}
+.badge.real{background:#E1F5EE;color:var(--ok)}
+.badge.mock{background:var(--warn-bg);color:var(--warn)}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+.card h2{font-size:15px;margin:0 0 12px}
+label{font-size:13px;color:#444;display:block;margin:10px 0 4px}
+input[type=text],input[type=number],select,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px}
+textarea{resize:vertical;min-height:56px}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+.row>div{flex:1;min-width:180px}
+button{background:var(--p);color:#fff;border:0;border-radius:8px;padding:10px 22px;font-size:15px;cursor:pointer;margin-top:14px}
+button:disabled{opacity:.5;cursor:not-allowed}
+.meta{font-size:12px;color:var(--muted);margin-top:6px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+th,td{border:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top}
+th{background:var(--p-bg)}
+.warn-box{background:var(--warn-bg);border-radius:8px;padding:10px 12px;font-size:13px;margin-top:10px}
+.sugg li{margin:4px 0}
+.download{display:inline-block;margin-top:12px;color:var(--p);text-decoration:none;font-size:14px}
+.spin{width:18px;height:18px;border:3px solid #cfe1f3;border-top-color:var(--p);border-radius:50%;display:inline-block;animation:r 1s linear infinite;vertical-align:-4px;margin-right:8px}
+@keyframes r{to{transform:rotate(360deg)}}
+.err{background:#FCEBEB;color:#A32D2D;border-radius:8px;padding:10px 12px;font-size:13px;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>AI 智能面试 Demo <span id="modeBadge" class="badge">检测中…</span></h1>
+  <div class="sub">P0 阶段：上传面试视频/截图 → 自动抽帧 → Qwen-VL 视觉观察 → 结构化观察记录与建议。<br>输出为<b>辅助面试官的观察记录</b>，不作为录用决策依据；风险提示仅提示，需人工复核。</div>
+
+  <div class="card">
+    <h2>① 上传素材</h2>
+    <input type="file" id="file" accept="video/*,image/*">
+    <div class="row">
+      <div>
+        <label>抽帧间隔（秒，视频用）</label>
+        <input type="number" id="interval" value="10" min="1" max="60">
+      </div>
+      <div>
+        <label>岗位 / 问题背景（可选，仅作参照）</label>
+        <input type="text" id="context" placeholder="如：Java 后端开发岗，追问项目经历">
+      </div>
+    </div>
+    <button id="btn" onclick="go()">开始分析</button>
+    <div id="msg"></div>
+  </div>
+
+  <div class="card" id="resultCard" style="display:none">
+    <h2>② 分析结果</h2>
+    <div id="meta" class="meta"></div>
+    <div id="mockNote" class="warn-box" style="display:none"></div>
+    <table id="obsTable">
+      <thead><tr><th>时间点</th><th>类别</th><th>描述</th><th>置信度</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <h2 style="margin-top:18px">总体印象</h2>
+    <div id="impression" style="font-size:14px"></div>
+    <h2 style="margin-top:18px">风险提示（仅提示，需人工复核）</h2>
+    <ul id="risks" class="sugg" style="margin:4px 0;padding-left:20px;font-size:14px"></ul>
+    <h2 style="margin-top:18px">观察建议</h2>
+    <ul id="suggs" class="sugg" style="margin:4px 0;padding-left:20px;font-size:14px"></ul>
+    <a id="reportLink" class="download" href="#" download>⬇ 导出观察记录报告（Markdown）</a>
+  </div>
+</div>
+<script>
+const badge = document.getElementById('modeBadge');
+fetch('/api/status').then(r=>r.json()).then(s=>{
+  if(s.mock_mode){ badge.textContent='MOCK 模式'; badge.className='badge mock';
+    badge.title='未配置 DASHSCOPE_API_KEY，当前为演示模式'; }
+  else{ badge.textContent='Qwen-VL 已接入'; badge.className='badge real'; }
+}).catch(()=>{ badge.textContent='服务未启动'; badge.className='badge mock'; });
+
+async function go(){
+  const f = document.getElementById('file').files[0];
+  const msg = document.getElementById('msg');
+  if(!f){ msg.innerHTML='<div class="err">请先选择一个视频或图片文件</div>'; return; }
+  const btn = document.getElementById('btn'); btn.disabled = true;
+  msg.innerHTML = '<span class="spin"></span>分析中：抽帧 → 视觉观察 → 生成报告…';
+  const fd = new FormData();
+  fd.append('file', f);
+  fd.append('interval', document.getElementById('interval').value || 10);
+  fd.append('context', document.getElementById('context').value || '');
+  try{
+    const resp = await fetch('/api/analyze', {method:'POST', body: fd});
+    const data = await resp.json();
+    if(!resp.ok){
+      msg.innerHTML = '<div class="err">分析失败：'+ (data.detail || resp.status) +'</div>';
+    } else { render(data); msg.innerHTML=''; }
+  }catch(e){
+    msg.innerHTML = '<div class="err">网络异常：'+ e.message +'（请检查服务是否运行）</div>';
+  }finally{ btn.disabled = false; }
+}
+
+function render(d){
+  const card = document.getElementById('resultCard'); card.style.display='block';
+  const m = d.meta||{};
+  document.getElementById('meta').textContent =
+    `运行 ID：${d.run_id} ｜ 模式：${m.mode} ｜ 素材时长：${m.duration??'—'}s ｜ 抽帧：${m.frames} 帧 ｜ API 调用：${m.api_calls} 次`;
+  const note = document.getElementById('mockNote');
+  if(d.result._mock || d.result._降级说明){ note.style.display='block';
+    note.textContent = d.result._mock说明 || d.result._降级说明; }
+  else note.style.display='none';
+  const tb = document.querySelector('#obsTable tbody'); tb.innerHTML='';
+  (d.result['观察记录']||[]).forEach(r=>{
+    tb.insertAdjacentHTML('beforeend',
+      `<tr><td>${r['时间点']||''}</td><td>${r['类别']||''}</td><td>${r['描述']||''}</td><td>${r['置信度']??''}</td></tr>`);
+  });
+  document.getElementById('impression').textContent = d.result['总体印象']||'—';
+  document.getElementById('risks').innerHTML =
+    ((d.result['风险提示']||[]).map(x=>`<li>${x}</li>`).join('')) || '<li>无</li>';
+  document.getElementById('suggs').innerHTML =
+    ((d.result['观察建议']||[]).map(x=>`<li>${x}</li>`).join('')) || '<li>无</li>';
+  const link = document.getElementById('reportLink');
+  link.href = d.report_url;
+  card.scrollIntoView({behavior:'smooth'});
+}
+</script>
+</body>
+</html>

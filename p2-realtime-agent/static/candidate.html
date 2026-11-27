@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 智能面试 · 候选人作答（实时转写）</title>
+<style>
+:root{--p:#0F6E56;--p-bg:#E1F5EE;--line:#e3e5ea;--muted:#666;--danger:#A32D2D}
+*{box-sizing:border-box}
+body{margin:0;font-family:"PingFang SC","Microsoft YaHei",sans-serif;background:#f5f6f8;color:#222;line-height:1.7}
+.wrap{max-width:640px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:20px;margin:8px 0}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+button{background:var(--p);color:#fff;border:0;border-radius:8px;padding:10px 22px;font-size:15px;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.stop{background:#A32D2D}
+button.ghost{background:#fff;color:var(--p);border:1px solid var(--p)}
+.err{background:#FCEBEB;color:var(--danger);border-radius:8px;padding:10px 12px;font-size:13px;margin-top:10px}
+.ok-box{background:var(--p-bg);color:var(--p);border-radius:8px;padding:10px 12px;font-size:13px;margin-top:10px}
+.muted{color:var(--muted);font-size:13px}
+.q{font-size:17px;font-weight:500;margin:10px 0}
+.qtag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:6px;background:#FAEEDA;color:#854F0B;margin-left:6px;vertical-align:2px}
+video{width:100%;border-radius:8px;background:#000;margin:10px 0}
+#live{background:#f5f6f8;border:1px dashed var(--line);border-radius:8px;padding:10px 12px;font-size:14px;min-height:48px;margin-top:10px}
+#live .caret{display:inline-block;width:2px;height:16px;background:var(--p);animation:blink 1s step-end infinite;vertical-align:-3px}
+@keyframes blink{50%{opacity:0}}
+.rec{color:var(--danger);font-weight:500}
+.src{font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>候选人作答 <span class="src" id="asrMode"></span></h1>
+  <div id="gate" class="card">
+    <h2 style="font-size:16px;margin:0 0 8px">知情同意</h2>
+    <div class="muted">
+      本次面试将采集<b>视频与音频</b>，音频实时转写为文字用于 AI 辅助分析（表达、姿态等），生成辅助面试官的分析报告。<br>
+      · 采集内容仅用于本场面试评估，不作为录用决策的唯一依据；<br>
+      · 你可以随时退出；如遇技术问题请联系面试官。<br>
+      请勾选同意后开始。
+    </div>
+    <label style="display:block;margin:12px 0"><input type="checkbox" id="agree"> 我已阅读并同意上述说明</label>
+    <button id="startBtn" onclick="start()" disabled>开始面试</button>
+  </div>
+
+  <div id="main" class="card" style="display:none">
+    <div class="muted" id="progress"></div>
+    <div class="q" id="question"></div>
+    <video id="preview" autoplay muted playsinline></video>
+    <div id="live" class="muted">实时转写将显示在这里…</div>
+    <div style="margin-top:10px">
+      <label class="muted" for="manual">手动输入本题回答（演示用）：填写后提交将优先使用这段文本，覆盖自动演示字幕</label>
+      <textarea id="manual" rows="3" placeholder="例如：在 mini-agent 项目里，我负责…（留空则使用实时字幕/文件转写结果）"
+        style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;font-family:inherit;margin-top:4px;box-sizing:border-box"></textarea>
+    </div>
+    <div style="margin-top:12px">
+      <button id="recBtn" onclick="startRec()">● 开始作答（实时转写）</button>
+      <button id="stopBtn" onclick="stopRec()" class="stop" disabled>■ 结束本题</button>
+      <button id="skipBtn" onclick="skipRec()" class="ghost" disabled>跳过实时转写（仅录制）</button>
+    </div>
+    <div style="margin-top:10px;border-top:1px dashed var(--line);padding-top:10px">
+      <button id="endBtn" onclick="endByCandidate()" class="ghost small" style="color:#A32D2D;border:1px solid #A32D2D;padding:6px 12px;font-size:13px">提前结束整场面试</button>
+      <span class="muted" style="margin-left:8px">不再作答剩余题目，已提交的回答会保留</span>
+    </div>
+    <div id="msg"></div>
+  </div>
+
+  <div id="finishBox" class="card" style="display:none;text-align:center;padding:30px 20px">
+    <div style="font-size:20px;font-weight:500;color:var(--p)">面试已结束</div>
+    <div id="finishDetail" class="muted" style="margin-top:8px"></div>
+    <div class="ok-box" style="margin-top:18px;text-align:left">
+      你的回答已经全部提交并保存，现在可以关闭本页面。<br>
+      评估分析报告由面试官生成，不会向候选人展示；如有后续安排，面试官会另行联系你。
+    </div>
+    <button onclick="confirmFinish()" style="margin-top:18px">确认并关闭页面</button>
+    <div id="finishHint" class="muted" style="margin-top:10px"></div>
+  </div>
+</div>
+<script>
+const sid=new URLSearchParams(location.search).get('sid');
+const $=s=>document.querySelector(s);
+let stream=null,recorder=null,chunks=[],state=null;
+let ws=null,audioCtx=null,proc=null,srcNode=null;
+let liveText="",finalText="",wsStopped=false;
+let pollTimer=null,finished=false;
+if(!sid){$('#gate').innerHTML='<div class="err">缺少场次 ID：请通过面试官提供的链接进入（/candidate?sid=xxx）</div>';}
+$('#agree').onchange=e=>{$('#startBtn').disabled=!e.target.checked;};
+fetch('/api/status').then(r=>r.json()).then(s=>{
+  $('#asrMode').textContent = s.realtime_asr
+    ? '（已配置 DashScope Key，将尝试 Paraformer 实时转写；服务未开通或连不上时自动降级为演示文本，以实际字幕提示为准）'
+    : '（实时字幕为按本场简历生成的 Mock 演示：当前模型渠道无双向流 ASR，接入 DashScope 后才会显示你真实说的内容）';
+});
+
+async function start(){
+  try{
+    const r=await fetch('/api/sessions/'+sid);if(!r.ok)throw new Error('场次不存在');
+    state=await r.json();
+    if(state.state==='done'||state.ended_by==='interviewer'){
+      $('#gate').style.display='none';showFinish(state.ended_by==='interviewer'?'interviewer':'candidate');return;
+    }
+    if(state.state==='scoring'){
+      $('#gate').style.display='none';showFinish('candidate');return;
+    }
+    if(state.state==='created'){const c=await fetch('/api/sessions/'+sid+'/consent',{method:'POST'});state=await c.json();}
+    if(state.state!=='answering')throw new Error('当前场次状态为 '+state.state+'，无法作答');
+    $('#gate').style.display='none';$('#main').style.display='block';showQ();startPolling();
+  }catch(e){$('#gate').insertAdjacentHTML('beforeend','<div class="err">'+e.message+'</div>');}
+}
+function showQ(){
+  const i=state.answers.length;
+  if(i>=state.questions.length){showFinish('candidate');return;}
+  const q=state.questions[i];
+  $('#progress').textContent='题目 '+(i+1)+' / '+state.questions.length;
+  const tag=q.type==='followup'?'<span class="qtag">Agent 追问</span>':q.type==='switch'?'<span class="qtag">Agent 换题</span>':'';
+  $('#question').innerHTML=q.text+tag;
+  $('#msg').innerHTML='';$('#live').innerHTML='实时转写将显示在这里…';$('#manual').value='';
+  $('#recBtn').disabled=false;$('#skipBtn').disabled=false;$('#stopBtn').disabled=true;
+}
+
+function startPolling(){
+  if(pollTimer)return;
+  pollTimer=setInterval(async()=>{
+    if(finished||!state)return;
+    try{
+      const r=await fetch('/api/sessions/'+sid,{cache:'no-store'});
+      if(!r.ok)return;
+      const s=await r.json();state=s;
+      if(s.ended_by==='interviewer'||s.state==='done')showFinish('interviewer');
+    }catch(e){}
+  },2500);
+}
+function stopPolling(){if(pollTimer){clearInterval(pollTimer);pollTimer=null;}}
+
+function showFinish(who,early){
+  if(finished)return;
+  finished=true;stopPolling();
+  try{if(ws&&ws.readyState===1){ws.send(JSON.stringify({type:'stop'}));ws.close();}}catch(e){}
+  cleanupPcm();
+  try{if(recorder&&recorder.state==='recording')recorder.stop();}catch(e){}
+  if(stream){try{stream.getTracks().forEach(t=>t.stop());}catch(e){}$('#preview').srcObject=null;}
+  $('#gate').style.display='none';$('#main').style.display='none';$('#finishBox').style.display='block';
+  const done=state&&state.answers?state.answers.length:0;
+  const total=state&&state.questions?state.questions.length:'—';
+  let line=who==='interviewer'?'面试官已结束本场面试，无需继续作答。'
+    :early?'你已提前结束本场面试，剩余题目不再作答。'
+    :'全部题目已作答完成，感谢你的配合。';
+  const at=state&&state.ended_at?state.ended_at:'';
+  $('#finishDetail').innerHTML=line+'<br>本次共提交 '+done+' / '+total+' 题的回答'+(at?'　·　结束时间 '+at:'');
+}
+async function endByCandidate(){
+  if(finished)return;
+  if(!confirm('确定提前结束整场面试吗？\n剩余题目将不再作答，已提交的回答会保留，之后无法继续答题。'))return;
+  try{
+    const r=await fetch('/api/sessions/'+sid+'/end?by=candidate',{method:'POST'});
+    const d=await r.json();
+    if(!r.ok)throw new Error(d.detail||'结束失败');
+    showFinish('candidate',true);
+  }catch(e){$('#msg').innerHTML='<div class="err">'+e.message+'</div>';}
+}
+function confirmFinish(){
+  window.close();
+  $('#finishHint').textContent='若页面未自动关闭，直接关闭此标签页即可。';
+}
+
+function downsample(f32,inRate,outRate){
+  const ratio=inRate/outRate,len=Math.floor(f32.length/ratio),out=new Float32Array(len);
+  for(let i=0;i<len;i++){const j=Math.floor(i*ratio);out[i]=f32[j];}
+  return out;
+}
+function f32ToPcm16(f32){
+  const out=new Int16Array(f32.length);
+  for(let i=0;i<f32.length;i++){const v=Math.max(-1,Math.min(1,f32[i]));out[i]=v<0?v*0x8000:v*0x7fff;}
+  return out.buffer;
+}
+
+async function openWs(qidx){
+  finalText="";liveText="";wsStopped=false;
+  const proto=location.protocol==='https:'?'wss':'ws';
+  ws=new WebSocket(`${proto}://${location.host}/ws/asr/${sid}?q=${qidx}`);
+  ws.onmessage=e=>{
+    const d=JSON.parse(e.data);
+    if(d.type==='meta'){$('#live').dataset.mode=d.mode;}
+    else if(d.type==='partial'||d.type==='final'){
+      if(d.type==='final'){finalText=d.text;}
+      liveText=d.text||liveText;
+      const isMock=(($('#live').dataset.mode)||'').indexOf('mock')>=0;
+      const tag=isMock
+        ?'<span class="src" style="color:#A32D2D">【演示回答：按本场简历与当前题目生成，不是你的语音。要实时录入真实说话，需在阿里云百炼控制台开通 Paraformer 语音识别服务（Key 已配置，开通后自动生效、无需改代码）】</span><br>'
+        :'';
+      $('#live').innerHTML=tag+(liveText||'…')+'<span class="caret"></span>';
+    }
+  };
+  await new Promise((res,rej)=>{ws.onopen=res;ws.onerror=rej;});
+}
+function startPcm(){
+  audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+  srcNode=audioCtx.createMediaStreamSource(stream);
+  proc=audioCtx.createScriptProcessor(4096,1,1);
+  proc.onaudioprocess=e=>{
+    if(!ws||ws.readyState!==1)return;
+    const pcm=downsample(e.inputBuffer.getChannelData(0),audioCtx.sampleRate,16000);
+    ws.send(f32ToPcm16(pcm));
+  };
+  srcNode.connect(proc);proc.connect(audioCtx.destination);
+}
+function cleanupPcm(){
+  try{if(proc)proc.disconnect();if(srcNode)srcNode.disconnect();if(audioCtx)audioCtx.close();}catch(e){}
+  proc=null;srcNode=null;audioCtx=null;
+}
+function wsSendStop(){
+  return new Promise(res=>{
+    if(!ws||ws.readyState!==1){res('');return;}
+    ws.onmessage=e=>{const d=JSON.parse(e.data);if(d.type==='final'){finalText=d.text||finalText;res(finalText);}};
+    ws.send(JSON.stringify({type:'stop'}));
+    setTimeout(()=>res(finalText),3000);  // 兜底：3 秒拿不到 final 就用已有文本
+  });
+}
+
+async function beginRecording(useWs){
+  stream=await navigator.mediaDevices.getUserMedia({video:true,audio:true});
+  $('#preview').srcObject=stream;
+  chunks=[];
+  recorder=new MediaRecorder(stream);
+  recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+  recorder.start();
+  $('#recBtn').disabled=true;$('#skipBtn').disabled=true;$('#stopBtn').disabled=false;
+  if(useWs){
+    try{
+      await openWs(state.answers.length);startPcm();
+      $('#msg').innerHTML='<span class="rec">● 录制中，实时转写运行中…</span>';
+    }catch(e){
+      finalText="";cleanupPcm();
+      $('#msg').innerHTML='<span class="rec">● 录制中</span><div class="err">实时转写连接失败，已降级为纯录制（上传后转写）</div>';
+    }
+  }else{
+    finalText="";$('#msg').innerHTML='<span class="rec">● 录制中（不做实时转写）…</span>';
+  }
+}
+async function startRec(){try{await beginRecording(true);}catch(e){$('#msg').innerHTML='<div class="err">无法访问摄像头/麦克风：'+e.message+'</div>';}}
+async function skipRec(){try{await beginRecording(false);}catch(e){$('#msg').innerHTML='<div class="err">无法访问摄像头/麦克风：'+e.message+'</div>';}}
+
+async function stopRec(){
+  $('#stopBtn').disabled=true;
+  const gotLive=liveText.length>0;
+  if(ws&&ws.readyState===1){finalText=await wsSendStop();ws.close();}
+  cleanupPcm();
+  if(recorder&&recorder.state==='recording')recorder.stop();
+  await new Promise(res=>{recorder.onstop=res;});
+  if(stream){stream.getTracks().forEach(t=>t.stop());$('#preview').srcObject=null;}
+  await upload(gotLive||finalText ? finalText : "");
+}
+
+async function upload(liveText){
+  $('#msg').innerHTML='上传与分析中…（Agent 决策下一题）';
+  const blob=new Blob(chunks,{type:'video/webm'});
+  const fd=new FormData();fd.append('file',blob,'answer.webm');
+  const manual=($('#manual').value||'').trim();
+  fd.append('live_transcript',manual||liveText||'');
+  try{
+    const r=await fetch('/api/sessions/'+sid+'/answer',{method:'POST',body:fd});
+    const d=await r.json();
+    if(!r.ok){if(!finished){$('#msg').innerHTML='<div class="err">'+d.detail+'</div>';showQ();}return;}
+    const a=d.agent;
+    let agentNote='';
+    if(a){agentNote=a.action==='follow_up'?'Agent 决定追问' : a.action==='switch'?'Agent 决定换题':'Agent 判断回答充分';}
+    const wsMock=(($('#live').dataset.mode)||'').indexOf('mock')>=0;
+    const srcNote=manual
+      ?'；转写来源：手动输入'
+      :((d.transcript_source==='mock'||wsMock)
+        ?'；注意：当前为演示转写（按本场简历/题目生成的样例，非你的真实语音）':'');
+    $('#msg').innerHTML='<div class="ok-box">已提交（转写来源：'+d.transcript_source+srcNote+'；'+agentNote+'）</div>';
+    const r2=await fetch('/api/sessions/'+sid);state=await r2.json();
+    setTimeout(()=>{if(finished)return;if(d.finished){showFinish('candidate');}else{showQ();}},600);
+  }catch(e){if(!finished)$('#msg').innerHTML='<div class="err">网络异常：'+e.message+'</div>';}
+}
+</script>
+</body>
+</html>

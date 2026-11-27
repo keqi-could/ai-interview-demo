@@ -1,0 +1,50 @@
+[
+  {
+    "id": "communication",
+    "name": "沟通表达",
+    "weight": 20,
+    "enabled": false,
+    "builtin": true,
+    "desc": "语速、流利度、回答结构是否清晰"
+  },
+  {
+    "id": "understanding",
+    "name": "理解能力",
+    "weight": 15,
+    "enabled": false,
+    "builtin": true,
+    "desc": "是否答非所问、能否准确理解问题意图"
+  },
+  {
+    "id": "structure",
+    "name": "条理执行",
+    "weight": 15,
+    "enabled": false,
+    "builtin": true,
+    "desc": "STAR 要素完整度：背景-任务-行动-结果"
+  },
+  {
+    "id": "depth",
+    "name": "内容深度",
+    "weight": 20,
+    "enabled": false,
+    "builtin": true,
+    "desc": "专业性与具体程度，有无数据与细节支撑"
+  },
+  {
+    "id": "confidence",
+    "name": "自信状态",
+    "weight": 10,
+    "enabled": false,
+    "builtin": true,
+    "desc": "迟疑、填充词、语气稳定性（单场信号有限，置信度低）"
+  },
+  {
+    "id": "visual",
+    "name": "视觉表现",
+    "weight": 20,
+    "enabled": false,
+    "builtin": true,
+    "desc": "姿态、视线、肢体动作（来自视频抽帧观察）"
+  }
+]

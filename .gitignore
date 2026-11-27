@@ -1,0 +1,34 @@
+# ===== 敏感信息：密钥、证书、本地配置（绝不入库）=====
+.env
+.env.*
+*.key
+*.pem
+certs/
+local-config.bat
+local-key.txt
+启动-本地.bat
+
+# ===== 候选人/面试数据（敏感个人信息）=====
+uploads/
+sessions/
+*.webm
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.wav
+*.mp3
+
+# ===== 运行产物与缓存 =====
+__pycache__/
+*.py[cod]
+*.log
+runs/
+p2pkg.tar.gz
+
+# ===== IDE 与系统 =====
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

@@ -1,0 +1,31 @@
+services:
+  interview:
+    build: .
+    container_name: ai-interview
+    restart: unless-stopped
+    ports:
+      - "8302:8302"
+    environment:
+      # 二选一（都会自动生效；LLM_API_KEY 优先）
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - DASHSCOPE_API_KEY=${DASHSCOPE_API_KEY:-}
+      # 可选：覆盖渠道地址与模型名
+      - LLM_API_BASE=${LLM_API_BASE:-}
+      - LLM_MODEL=${LLM_MODEL:-}
+      - VLM_MODEL=${VLM_MODEL:-}
+      - ASR_MODEL=${ASR_MODEL:-}
+    volumes:
+      - ./sessions:/app/sessions
+      - ./uploads:/app/uploads
+
+  # 可选：Nginx 反代（80 端口 + WebSocket 升级）。不用 Nginx 时可整段删除。
+  nginx:
+    image: nginx:alpine
+    container_name: ai-interview-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - interview

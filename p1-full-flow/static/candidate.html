@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 智能面试 · 候选人作答</title>
+<style>
+:root{--p:#0F6E56;--p-bg:#E1F5EE;--line:#e3e5ea;--muted:#666;--danger:#A32D2D}
+*{box-sizing:border-box}
+body{margin:0;font-family:"PingFang SC","Microsoft YaHei",sans-serif;background:#f5f6f8;color:#222;line-height:1.7}
+.wrap{max-width:640px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:20px;margin:8px 0}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+button{background:var(--p);color:#fff;border:0;border-radius:8px;padding:10px 22px;font-size:15px;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.stop{background:#A32D2D}
+.err{background:#FCEBEB;color:var(--danger);border-radius:8px;padding:10px 12px;font-size:13px;margin-top:10px}
+.ok-box{background:var(--p-bg);color:var(--p);border-radius:8px;padding:10px 12px;font-size:13px;margin-top:10px}
+.muted{color:var(--muted);font-size:13px}
+.q{font-size:17px;font-weight:500;margin:10px 0}
+video{width:100%;border-radius:8px;background:#000;margin:10px 0}
+progress{width:100%}
+.rec{color:var(--danger);font-weight:500}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>候选人作答</h1>
+  <div id="gate" class="card">
+    <h2 style="font-size:16px;margin:0 0 8px">知情同意</h2>
+    <div class="muted">
+      本次面试将采集<b>视频与音频</b>，用于 AI 辅助分析（姿态、表达等），生成辅助面试官的分析报告。<br>
+      · 采集内容仅用于本场面试评估，不作为录用决策的唯一依据；<br>
+      · 你可以随时退出；如遇技术问题请联系面试官。<br>
+      请勾选同意后开始。
+    </div>
+    <label style="display:block;margin:12px 0"><input type="checkbox" id="agree"> 我已阅读并同意上述说明</label>
+    <button id="startBtn" onclick="start()" disabled>开始面试</button>
+  </div>
+
+  <div id="main" class="card" style="display:none">
+    <div class="muted" id="progress">题目 1 / 1</div>
+    <div class="q" id="question"></div>
+    <video id="preview" autoplay muted playsinline></video>
+    <div class="muted">开始作答前会自动开启摄像头/麦克风并录制；点击「结束本题」自动上传。</div>
+    <div style="margin-top:12px">
+      <button id="recBtn" onclick="startRec()">● 开始作答</button>
+      <button id="stopBtn" onclick="stopRec()" class="stop" disabled>■ 结束本题</button>
+    </div>
+    <div id="msg"></div>
+    <div id="doneBox" style="display:none">
+      <div class="ok-box">全部作答完成！请通知面试官生成报告。</div>
+    </div>
+  </div>
+</div>
+<script>
+const sid=new URLSearchParams(location.search).get('sid');
+const $=s=>document.querySelector(s);
+let stream=null,recorder=null,chunks=[],state=null;
+if(!sid){$('#gate').innerHTML='<div class="err">缺少场次 ID：请通过面试官提供的链接进入（/candidate?sid=xxx）</div>';}
+$('#agree').onchange=e=>{$('#startBtn').disabled=!e.target.checked;};
+
+async function start(){
+  try{
+    const r=await fetch('/api/sessions/'+sid);if(!r.ok)throw new Error('场次不存在');
+    state=await r.json();
+    if(state.state==='done'){$('#gate').innerHTML='<div class="ok-box">本场已完成，无需再作答。</div>';return;}
+    if(state.state==='created'){const c=await fetch('/api/sessions/'+sid+'/consent',{method:'POST'});state=await c.json();}
+    if(state.state!=='answering')throw new Error('当前场次状态为 '+state.state+'，无法作答');
+    $('#gate').style.display='none';$('#main').style.display='block';showQ();
+  }catch(e){$('#gate').insertAdjacentHTML('beforeend','<div class="err">'+e.message+'</div>');}
+}
+function showQ(){
+  const i=state.answers?state.answers.length:0;
+  if(i>=state.questions.length){$('#doneBox').style.display='block';$('#question').textContent='全部完成';$('#recBtn').disabled=true;return;}
+  $('#progress').textContent='题目 '+(i+1)+' / '+state.questions.length;
+  $('#question').textContent=state.questions[i].text;
+  $('#msg').innerHTML='';
+}
+async function startRec(){
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:true,audio:true});
+    $('#preview').srcObject=stream;
+    chunks=[];recorder=new MediaRecorder(stream);
+    recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+    recorder.onstop=upload;
+    recorder.start();$('#recBtn').disabled=true;$('#stopBtn').disabled=false;
+    $('#msg').innerHTML='<span class="rec">● 录制中…作答完成后点击「结束本题」</span>';
+  }catch(e){$('#msg').innerHTML='<div class="err">无法访问摄像头/麦克风：'+e.message+'（请在浏览器允许权限后重试）</div>';}
+}
+function stopRec(){if(recorder&&recorder.state==='recording'){recorder.stop();}$('#recBtn').disabled=false;$('#stopBtn').disabled=true;}
+async function upload(){
+  if(stream){stream.getTracks().forEach(t=>t.stop());$('#preview').srcObject=null;}
+  $('#msg').innerHTML='上传与分析中…';
+  const blob=new Blob(chunks,{type:'video/webm'});
+  const fd=new FormData();fd.append('file',blob,'answer.webm');
+  try{
+    const r=await fetch('/api/sessions/'+sid+'/answer',{method:'POST',body:fd});
+    const d=await r.json();
+    if(!r.ok){$('#msg').innerHTML='<div class="err">'+d.detail+'</div>';return;}
+    state.answers.push({}); // 本地推进
+    $('#msg').innerHTML='<div class="ok-box">本题已提交（转写预览：'+(d.transcript_preview||'')+'…）</div>';
+    setTimeout(()=>{if(d.finished){$('#doneBox').style.display='block';$('#question').textContent='全部完成';$('#recBtn').disabled=true;$('#progress').textContent='完成';}else{state.questions.push&&0;showQ2(d);}},400);
+  }catch(e){$('#msg').innerHTML='<div class="err">网络异常：'+e.message+'</div>';}
+}
+async function showQ2(d){
+  // 从服务端刷新会话，保证与后端状态一致
+  const r=await fetch('/api/sessions/'+sid);state=await r.json();
+  const i=state.answers.length;
+  $('#progress').textContent='题目 '+Math.min(i+1,state.questions.length)+' / '+state.questions.length;
+  $('#question').textContent=d.next_question;
+}
+</script>
+</body>
+</html>
